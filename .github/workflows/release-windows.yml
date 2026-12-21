@@ -41,10 +41,15 @@ jobs:
       - name: 版本一致性断言（tag = Cargo.toml）
         shell: bash
         run: |
-          VER="${TAG#v}"
-          CV=$(python -c "import re;t=open('Cargo.toml',encoding='utf-8').read();m=re.search(r'\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"',t,re.S);print(m.group(1) if m else '')")
-          echo "tag=$VER Cargo.toml=$CV"
-          [ "$CV" = "$VER" ] || { echo "版本不一致：tag=$VER Cargo.toml=$CV"; exit 1; }
+          python - <<'PY'
+          import os, re, sys
+          ver = os.environ["TAG"].lstrip("v")
+          t = open("Cargo.toml", encoding="utf-8").read()
+          m = re.search(r'\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"', t, re.S)
+          cv = m.group(1) if m else ""
+          print(f"tag={ver} Cargo.toml={cv}")
+          sys.exit(0 if cv == ver else 1)
+          PY
 
       - name: 单元测试
         shell: bash
