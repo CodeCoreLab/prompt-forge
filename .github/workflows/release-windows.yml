@@ -1,0 +1,78 @@
+name: release-windows
+
+# 发布流水（与 xmtool-versioning 发布链对齐）：
+#   push tag v* 或 workflow_dispatch 传 tag -> windows-latest 构建 -> 打包 + SHA256SUMS -> 附到同名 Release
+#   dry_run=true 时只构建并上传 workflow artifact，不写 Release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release tag (e.g. v1.1.4)"
+        required: true
+        default: "v1.1.4"
+      dry_run:
+        description: "只构建+校验和，不上传 Release"
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 版本一致性断言（tag = Cargo.toml）
+        shell: bash
+        run: |
+          VER="${TAG#v}"
+          CV=$(python -c "import re;t=open('Cargo.toml',encoding='utf-8').read();m=re.search(r'\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"',t,re.S);print(m.group(1) if m else '')")
+          echo "tag=$VER Cargo.toml=$CV"
+          [ "$CV" = "$VER" ] || { echo "版本不一致：tag=$VER Cargo.toml=$CV"; exit 1; }
+
+      - name: 单元测试
+        shell: bash
+        run: cargo test --workspace --locked
+
+      - name: 发布构建
+        shell: bash
+        run: cargo build --release --locked
+
+      - name: 打包 + 校验和
+        shell: bash
+        run: |
+          VER="${TAG#v}"
+          python packaging/package.py --version "$VER"
+          cd dist
+          sha256sum PromptForge-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prompt-forge-release
+          path: dist/
+
+      - name: 上传 Release
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" --generate-notes
+          gh release upload "$TAG" dist/PromptForge-*.zip dist/SHA256SUMS.txt --clobber --repo "${{ github.repository }}"
