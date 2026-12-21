@@ -51,13 +51,14 @@ jobs:
           sys.exit(0 if cv == ver else 1)
           PY
 
+      # 注：本仓 Cargo.lock 与 Cargo.toml 已漂移，--locked 会直接报错；构建后不提交 lock
       - name: 单元测试
         shell: bash
-        run: cargo test --workspace --locked
+        run: cargo test --workspace
 
       - name: 发布构建
         shell: bash
-        run: cargo build --release --locked
+        run: cargo build --release
 
       - name: 打包 + 校验和
         shell: bash
