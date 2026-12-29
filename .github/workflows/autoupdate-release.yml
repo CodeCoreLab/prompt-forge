@@ -56,6 +56,14 @@ jobs:
           $m = Select-String -Path 'Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
           $version = $m.Matches[0].Groups[1].Value
 
+          if ([string]::IsNullOrWhiteSpace($version)) { throw 'version resolution returned empty' }
+          $version = $version.Trim()
+          if ($env:EVENT_NAME -eq 'push') {
+            $tagVer = $env:REF_NAME -replace '^v', ''
+            if ($tagVer -ne $version) { throw "tag ($env:REF_NAME) != version source ($version)" }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Resolved version: $version"
 
       - name: Build business payload (GitHub hosted runner)
         shell: pwsh
